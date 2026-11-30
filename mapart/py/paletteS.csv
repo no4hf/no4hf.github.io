@@ -1,0 +1,180 @@
+#597D27,Slime Block,-1
+#6D9930,Slime Block,0
+#7FB238,Slime Block,1
+#AEA473,Sandstone,-1
+#D5C98C,Sandstone,0
+#F7E9A3,Sandstone,1
+#8C8C8C,Mushroom Stem,-1
+#ABABAB,Mushroom Stem,0
+#C7C7C7,Mushroom Stem,1
+#B40000,Redstone Block,-1
+#DC0000,Redstone Block,0
+#FF0000,Redstone Block,1
+#7070B4,Packed Ice,-1
+#8A8ADC,Packed Ice,0
+#A0A0FF,Packed Ice,1
+#757575,Block of Iron,-1
+#909090,Block of Iron,0
+#A7A7A7,Block of Iron,1
+#005700,Flowering Azalea,-1
+#006A00,Flowering Azalea,0
+#007C00,Flowering Azalea,1
+#B4B4B4,White Wool,-1
+#DCDCDC,White Wool,0
+#FFFFFF,White Wool,1
+#737681,Clay,-1
+#8D909E,Clay,0
+#A4A8B8,Clay,1
+#6A4C36,Granite,-1
+#825E42,Granite,0
+#976D4D,Granite,1
+#4F4F4F,Stone,-1
+#606060,Stone,0
+#707070,Stone,1
+#645432,Oak Planks,-1
+#7B663E,Oak Planks,0
+#8F7748,Oak Planks,1
+#B4B1AC,Diorite,-1
+#DCD9D3,Diorite,0
+#FFFCF5,Diorite,1
+#985924,Orange Wool,-1
+#BA6D2C,Orange Wool,0
+#D87F33,Orange Wool,1
+#7D3598,Magenta Wool,-1
+#9941BA,Magenta Wool,0
+#B24CD8,Magenta Wool,1
+#486C98,Light Blue Wool,-1
+#5884BA,Light Blue Wool,0
+#6699D8,Light Blue Wool,1
+#A1A124,Yellow Wool,-1
+#C5C52C,Yellow Wool,0
+#E5E533,Yellow Wool,1
+#599011,Lime Wool,-1
+#6DB015,Lime Wool,0
+#7FCC19,Lime Wool,1
+#AA5974,Pink Wool,-1
+#D06D8E,Pink Wool,0
+#F27FA5,Pink Wool,1
+#353535,Gray Wool,-1
+#414141,Gray Wool,0
+#4C4C4C,Gray Wool,1
+#6C6C6C,Light Gray Wool,-1
+#848484,Light Gray Wool,0
+#999999,Light Gray Wool,1
+#35596C,Cyan Wool,-1
+#416D84,Cyan Wool,0
+#4C7F99,Cyan Wool,1
+#592C7D,Purple Wool,-1
+#6D3699,Purple Wool,0
+#7F3FB2,Purple Wool,1
+#24357D,Blue Wool,-1
+#2C4199,Blue Wool,0
+#334CB2,Blue Wool,1
+#483524,Brown Wool,-1
+#58412C,Brown Wool,0
+#664C33,Brown Wool,1
+#485924,Green Wool,-1
+#586D2C,Green Wool,0
+#667F33,Green Wool,1
+#6C2424,Red Wool,-1
+#842C2C,Red Wool,0
+#993333,Red Wool,1
+#111111,Black Wool,-1
+#151515,Black Wool,0
+#191919,Black Wool,1
+#B0A836,Block of Gold,-1
+#D7CD42,Block of Gold,0
+#FAEE4D,Block of Gold,1
+#345AB4,Lapis Lazuli,-1
+#3F6EDC,Lapis Lazuli,0
+#4A80FF,Lapis Lazuli,1
+#009928,Block of Emerald,-1
+#00BB32,Block of Emerald,0
+#00D93A,Block of Emerald,1
+#5B3C22,Spruce Planks,-1
+#6F4A2A,Spruce Planks,0
+#815631,Spruce Planks,1
+#4F0100,Netherrack,-1
+#600100,Netherrack,0
+#700200,Netherrack,1
+#937C71,Cherry Planks,-1
+#B4988A,Cherry Planks,0
+#D1B1A1,Cherry Planks,1
+#703919,Orange Terracotta,-1
+#89461F,Orange Terracotta,0
+#9F5224,Orange Terracotta,1
+#693D4C,Magenta Terracotta,-1
+#804B5D,Magenta Terracotta,0
+#95576C,Magenta Terracotta,1
+#4F4C61,Light Blue Terracotta,-1
+#605D77,Light Blue Terracotta,0
+#706C8A,Light Blue Terracotta,1
+#835D19,Yellow Terracotta,-1
+#A0721F,Yellow Terracotta,0
+#BA8524,Yellow Terracotta,1
+#485225,Lime Terracotta,-1
+#58642D,Lime Terracotta,0
+#677535,Lime Terracotta,1
+#703637,Pink Terracotta,-1
+#8A4243,Pink Terracotta,0
+#A04D4E,Pink Terracotta,1
+#281C18,Tuff,-1
+#31231E,Tuff,0
+#392923,Tuff,1
+#5F4B45,Mud Bricks,-1
+#745C54,Mud Bricks,0
+#876B62,Mud Bricks,1
+#3D4040,Mud,-1
+#4B4F4F,Mud,0
+#575C5C,Mud,1
+#56333E,Purple Terracotta,-1
+#693E4B,Purple Terracotta,0
+#7A4958,Purple Terracotta,1
+#352B40,Blue Terracotta,-1
+#41354F,Blue Terracotta,0
+#4C3E5C,Blue Terracotta,1
+#352318,Brown Terracotta,-1
+#412B1E,Brown Terracotta,0
+#4C3223,Brown Terracotta,1
+#35391D,Green Terracotta,-1
+#414624,Green Terracotta,0
+#4C522A,Green Terracotta,1
+#642A20,Red Terracotta,-1
+#7A3327,Red Terracotta,0
+#8E3C2E,Red Terracotta,1
+#1A0F0B,Black Terracotta,-1
+#1F120D,Black Terracotta,0
+#251610,Black Terracotta,1
+#852122,Crimson Nylium,-1
+#A3292A,Crimson Nylium,0
+#BD3031,Crimson Nylium,1
+#682C44,Crimson Planks,-1
+#7F3653,Crimson Planks,0
+#943F61,Crimson Planks,1
+#401114,Crimson Log,-1
+#4F1519,Crimson Log,0
+#5C191D,Crimson Log,1
+#0F585E,Warped Nylium,-1
+#126C73,Warped Nylium,0
+#167E86,Warped Nylium,1
+#286462,Warped Planks,-1
+#327A78,Warped Planks,0
+#3A8E8C,Warped Planks,1
+#3C1F2B,Warped Log,-1
+#4A2535,Warped Log,0
+#562C3E,Warped Log,1
+#0E7F5D,Warped Wart Block,-1
+#119B72,Warped Wart Block,0
+#14B485,Warped Wart Block,1
+#464646,Deepslate,-1
+#565656,Deepslate,0
+#646464,Deepslate,1
+#987B67,Raw Iron,-1
+#BA967E,Raw Iron,0
+#D8AF93,Raw Iron,1
+#597569,Glow Lichen,-1
+#6D9081,Glow Lichen,0
+#7FA796,Glow Lichen,1
+#409A96,Prismarine,-1
+#4FBCB7,Prismarine,0
+#5CDBD5,Prismarine,1
