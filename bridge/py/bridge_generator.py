@@ -540,13 +540,21 @@ def side_view_rects(grid, geo):
     return rects
 
 
-def top_view_rects(grid):
-    """Plan view: the highest block in every column."""
+def top_view_rects(grid, geo):
+    """
+    Plan view: the highest block in every column, turned so the bridge
+    always runs left to right (same direction as the side view).
+    """
+    along_x = geo.offsets[0][0] == 0
     highest = {}
     for (x, y, z), block in grid.items():
         if (x, z) not in highest or y > highest[(x, z)][0]:
             highest[(x, z)] = (y, block)
-    return [(x, z, x + 1, z + 1, block_color(b)) for (x, z), (_, b) in highest.items()]
+    rects = []
+    for (x, z), (_, block) in highest.items():
+        h, v = (x, z) if along_x else (z, x)
+        rects.append((h, v, h + 1, v + 1, block_color(block)))
+    return rects
 
 
 def fit_transform(rects, width, max_height, flip_y, pad=12, max_scale=20):
@@ -589,8 +597,8 @@ def draw_side_view(canvas, grid, geo, cfg, width, max_height):
     draw_rects(canvas, rects, to_px)
 
 
-def draw_top_view(canvas, grid, width, max_height):
-    rects = top_view_rects(grid)
+def draw_top_view(canvas, grid, geo, width, max_height):
+    rects = top_view_rects(grid, geo)
     to_px, height, _ = fit_transform(rects, width, max_height, flip_y=False)
     canvas.configure(height=height)
     draw_rects(canvas, rects, to_px)
@@ -622,7 +630,7 @@ def run_gui():
             top = tk.Canvas(self, width=PREVIEW_W, height=TOP_MAX_H, bg="white", highlightthickness=1)
             top.pack(padx=10)
             draw_side_view(side, grid, geo, cfg, PREVIEW_W, SIDE_MAX_H)
-            draw_top_view(top, grid, PREVIEW_W, TOP_MAX_H)
+            draw_top_view(top, grid, geo, PREVIEW_W, TOP_MAX_H)
 
             buttons = ttk.Frame(self)
             buttons.pack(fill="x", padx=10, pady=10)

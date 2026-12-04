@@ -43,11 +43,12 @@ def generate(params_json):
         over_sea=p["over_sea"],
     )
     grid, info = bg.generate_bridge(cfg)
+    geo = bg.compute_geometry(cfg)
     _last_grid = grid
     return json.dumps({
         "summary": bg.summarize(info),
-        "side": bg.side_view_rects(grid, bg.compute_geometry(cfg)),
-        "top": bg.top_view_rects(grid),
+        "side": bg.side_view_rects(grid, geo),
+        "top": bg.top_view_rects(grid, geo),
         "floor_y": cfg.floor_y,
         "over_sea": cfg.over_sea,
     })
