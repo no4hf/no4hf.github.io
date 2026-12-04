@@ -1,0 +1,186 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <meta name="apple-mobile-web-app-title" content="Bridges">
+  <meta name="theme-color" content="#3a6ea5">
+  <link rel="manifest" href="manifest.json">
+  <link rel="apple-touch-icon" href="apple-touch-icon.png">
+  <link rel="icon" href="icon.png">
+  <title>Bridge Generator</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --bg: #f2f2f7; --card: #ffffff; --text: #111111; --sub: #6c6c70; --line: #e5e5ea;
+      --field: #f2f2f7; --accent: #3a6ea5; --accent-press: #2f5a88; --danger: #d70015;
+      --check: #c9c9ce;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --bg: #000000; --card: #1c1c1e; --text: #f5f5f7; --sub: #98989f; --line: #2c2c2e;
+        --field: #2c2c2e; --accent: #5b9bd5; --accent-press: #4a86bd; --danger: #ff453a;
+        --check: #3a3a3c;
+      }
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    html { -webkit-text-size-adjust: 100%; background: var(--bg); }
+    body {
+      margin: 0; background: var(--bg); color: var(--text);
+      font: 17px/1.35 -apple-system, system-ui, sans-serif;
+      padding: calc(env(safe-area-inset-top) + 8px) 16px calc(env(safe-area-inset-bottom) + 32px);
+      max-width: 560px; margin-inline: auto;
+    }
+    header { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; }
+    header a { color: var(--accent); text-decoration: none; font-size: 17px; }
+    h1 { font-size: 28px; margin: 4px 0 2px; }
+    #ready { font-size: 13px; color: var(--sub); margin-bottom: 14px; min-height: 18px; }
+    #ready.bad { color: var(--danger); }
+
+    .tabs { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--field);
+            border-radius: 10px; padding: 2px; margin-bottom: 16px; }
+    .tabs button { border: 0; background: transparent; color: var(--text); font: inherit;
+                   font-size: 14px; font-weight: 500; padding: 7px 0; border-radius: 8px; }
+    .tabs button.on { background: var(--card); box-shadow: 0 1px 3px rgba(0,0,0,.15); font-weight: 600; }
+    section[data-tab] { display: none; }
+    section[data-tab].on { display: block; }
+
+    .card { background: var(--card); border-radius: 14px; padding: 14px 16px; margin-bottom: 14px; }
+    .card h2 { font-size: 13px; font-weight: 600; text-transform: uppercase; letter-spacing: .03em;
+               color: var(--sub); margin: 0 0 8px; }
+    .hint { font-size: 13px; color: var(--sub); margin: 6px 0 0; }
+    .row { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+           min-height: 44px; border-top: 1px solid var(--line); }
+    .row:first-of-type { border-top: 0; }
+    .row label:not(.switch) { flex: 1; }
+    input[type=text], select {
+      font: inherit; color: var(--text); background: var(--field); border: 0; border-radius: 8px;
+      padding: 8px 10px; width: 100%; min-width: 0; appearance: none;
+    }
+    .row input[type=text], .row select { width: 60%; }
+    select { background-image: linear-gradient(45deg, transparent 50%, var(--sub) 50%),
+               linear-gradient(135deg, var(--sub) 50%, transparent 50%);
+             background-position: calc(100% - 15px) 52%, calc(100% - 10px) 52%;
+             background-size: 5px 5px; background-repeat: no-repeat; padding-right: 26px; }
+
+    .stepper { display: flex; align-items: center; background: var(--field); border-radius: 8px; }
+    .stepper button { border: 0; background: transparent; color: var(--accent); font-size: 22px;
+                      width: 40px; height: 34px; }
+    .stepper button:disabled { color: var(--check); }
+    .stepper output { min-width: 28px; text-align: center; font-variant-numeric: tabular-nums; font-weight: 600; }
+
+    .switch { position: relative; width: 51px; height: 31px; flex: none; }
+    .switch input { opacity: 0; width: 0; height: 0; position: absolute; }
+    .switch span { position: absolute; inset: 0; background: var(--check); border-radius: 31px; transition: .2s; }
+    .switch span::after { content: ""; position: absolute; width: 27px; height: 27px; left: 2px; top: 2px;
+                          background: #fff; border-radius: 50%; box-shadow: 0 2px 4px rgba(0,0,0,.2); transition: .2s; }
+    .switch input:checked + span { background: #34c759; }
+    .switch input:checked + span::after { transform: translateX(20px); }
+    .switch input:disabled + span { opacity: .5; }
+
+    .btn { display: block; width: 100%; border: 0; border-radius: 12px; padding: 14px; font: inherit;
+           font-weight: 600; background: var(--accent); color: #fff; text-align: center; }
+    .btn:active { background: var(--accent-press); }
+    .btn:disabled { opacity: .45; }
+    .btn.secondary { background: var(--field); color: var(--accent); }
+    .btn + .btn { margin-top: 10px; }
+    .pick { position: relative; overflow: hidden; }
+    .pick input { position: absolute; inset: 0; opacity: 0; font-size: 200px; }
+
+    .preview { width: 100%; aspect-ratio: 1; border-radius: 10px; background: #3c3c3c;
+               display: grid; place-items: center; overflow: hidden; margin-bottom: 10px; }
+    .preview img { max-width: 100%; max-height: 100%; image-rendering: pixelated; display: block; }
+    .preview .empty { color: #c8c8c8; font-size: 15px; }
+    .filename { font-size: 14px; color: var(--sub); margin: 0 0 10px; overflow: hidden;
+                text-overflow: ellipsis; white-space: nowrap; }
+
+    #status { font-weight: 600; margin: 4px 0; }
+    details summary { color: var(--accent); font-size: 15px; padding: 6px 0; }
+    pre#log { font: 12px/1.4 ui-monospace, Menlo, monospace; white-space: pre-wrap; max-height: 260px;
+              overflow: auto; background: var(--field); border-radius: 8px; padding: 10px; margin: 6px 0 0; }
+    .result img { width: 100%; border-radius: 10px; image-rendering: pixelated; display: block; margin-bottom: 12px;
+                  -webkit-touch-callout: default; }
+
+    .item { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--line); }
+    .item:first-of-type { border-top: 0; }
+    .item img { width: 48px; height: 48px; border-radius: 8px; image-rendering: pixelated; background: #3c3c3c; flex: none; }
+    .item .name { flex: 1; font-weight: 500; }
+    .item button { border: 0; background: transparent; color: var(--danger); font: inherit; font-size: 15px; padding: 8px; }
+    .none { color: var(--sub); font-size: 15px; padding: 6px 0; }
+    .email { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--line); font-size: 15px; }
+    .email.ok { color: #248a3d; } .email.bad { color: var(--danger); }
+    @media (prefers-color-scheme: dark) { .email.ok { color: #30d158; } }
+
+    .coords { display: grid; grid-template-columns: auto repeat(3, 1fr); gap: 6px 8px; align-items: center; }
+    .coords .ax { text-align: center; font-size: 13px; color: var(--sub); font-weight: 600; }
+    .coords input { font: inherit; color: var(--text); background: var(--field); border: 0; border-radius: 8px;
+                    padding: 8px 6px; width: 100%; min-width: 0; text-align: center; }
+    .row input.small { width: 30%; text-align: center; }
+    .row.off { opacity: .4; pointer-events: none; }
+    canvas.view { width: 100%; display: block; border-radius: 10px; background: #fff; margin-bottom: 10px; }
+    #summary { font-size: 14px; color: var(--sub); white-space: pre-line; margin: 0 0 10px; }
+    .label { font-size: 13px; color: var(--sub); margin: 4px 0; }
+    .hidden { display: none !important; }
+  </style>
+</head>
+<body>
+  <header><a href="../">‹ Apps</a></header>
+  <h1>Bridge Generator</h1>
+  <div id="ready">Starting…</div>
+
+  <div class="card">
+    <h2>Road corners</h2>
+    <div class="coords" id="coords">
+      <span></span><span class="ax">X</span><span class="ax">Y</span><span class="ax">Z</span>
+    </div>
+    <p class="hint">Start 1 and Start 2 are the two edges of the road at one end; End 1 and End 2 at the other.</p>
+  </div>
+
+  <div class="card">
+    <h2>Options</h2>
+    <div class="row"><label for="seaArch">Arch support (down to the floor)</label>
+      <label class="switch"><input type="checkbox" id="seaArch"><span></span></label></div>
+    <div class="row"><label for="suspension">Suspension (towers + cables)</label>
+      <label class="switch"><input type="checkbox" id="suspension"><span></span></label></div>
+    <div class="row"><label for="guardRails">Guard rails</label>
+      <label class="switch"><input type="checkbox" id="guardRails"><span></span></label></div>
+    <div class="row"><label for="notOverSea">Not building over sea level</label>
+      <label class="switch"><input type="checkbox" id="notOverSea"><span></span></label></div>
+    <div class="row hidden" id="floorRow"><label for="floorY">Floor Y</label>
+      <input type="number" class="small" id="floorY" value="63" step="1"></div>
+  </div>
+
+  <div class="card">
+    <h2>Materials</h2>
+    <div class="row" id="colorRow"><span>Concrete color</span><select id="color"></select></div>
+    <div class="row" id="cableRow"><span>Cable</span><select id="cable"></select></div>
+    <div class="row" id="towerRow"><span>Tower size</span>
+      <select id="towerSize"><option>1x1</option><option>2x2</option></select></div>
+  </div>
+
+  <div class="card">
+    <h2>File</h2>
+    <div class="row"><label for="bridgeName">Name</label>
+      <input type="text" id="bridgeName" placeholder="My Bridge" autocomplete="off" autocapitalize="words"></div>
+  </div>
+
+  <button class="btn" id="runBtn" disabled>Generate Preview</button>
+
+  <div class="card result hidden" id="result" style="margin-top:14px">
+    <h2 id="resultTitle">Preview</h2>
+    <p id="summary"></p>
+    <div class="label">Side view</div>
+    <canvas class="view" id="sideView"></canvas>
+    <div class="label">Top view</div>
+    <canvas class="view" id="topView"></canvas>
+    <button class="btn" id="sendBtn">Email .schem</button>
+    <div id="emailStatus" class="email hidden"></div>
+  </div>
+
+  <script src="config.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
