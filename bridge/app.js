@@ -11,7 +11,7 @@ const WATER = "#cfe3f5", GROUND = "#d9c9a8";
 const worker = new Worker("worker.js");
 const pending = new Map();
 let nextId = 1;
-let seaLevel = 63;
+let seaLevel = 62;
 
 function call(type, data = {}) {
   const id = nextId++;

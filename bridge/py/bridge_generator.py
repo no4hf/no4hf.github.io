@@ -4,8 +4,8 @@ Minecraft Bridge Generator
 Builds a .schem bridge from four corner points (two at the start, two at the end).
 
 Optional parts:
-  * Sea-level arch  - brick main arch + two half arches, feet on the floor (Y=63 by default) at 1/5 and 4/5
-  * Not over sea    - lets the user replace the Y=63 floor with their own ground height
+  * Sea-level arch  - brick main arch + two half arches, feet on the floor (Y=62 by default) at 1/5 and 4/5
+  * Not over sea    - lets the user replace the Y=62 sea-level floor with their own ground height
   * Suspension      - concrete towers at 1/5 and 4/5, cables, hangers, crossbeams
   * Guard rails     - concrete slab / zig-zag / slab rails one block outside the road
 
@@ -27,7 +27,7 @@ from dataclasses import dataclass
 from schem_writer import write_schem
 
 # ============================================================== 1. constants
-SEA_LEVEL = 63               # default floor: arches and towers stop here
+SEA_LEVEL = 62               # default floor (sea level): arches and towers stop here
 RISE_RATIO = 0.02            # road arch height = 2% of span
 SAG_RATIO = 0.10             # cable sag = 10% of the span it hangs across
 TOWER_U = (0.2, 0.8)         # tower / arch-foot positions along the bridge
