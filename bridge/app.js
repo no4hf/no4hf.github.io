@@ -3,6 +3,13 @@
 
 const $ = (id) => document.getElementById(id);
 const POINTS = [["start1", "Start 1"], ["start2", "Start 2"], ["end1", "End 1"], ["end2", "End 2"]];
+// Rectangle mode shows only two rows: Start 1 becomes Corner A, End 2 becomes Corner B.
+const RECT_ROWS = { start1: "Corner A", end2: "Corner B" };
+const HINTS = {
+  "4": "Start 1 and Start 2 are the two edges of the road at one end; End 1 and End 2 at the other.",
+  "2": "Two opposite corners of the road's rectangle. The bridge runs along the longer side.",
+};
+const rowEls = {};   // key -> [label, x, y, z]
 const WATER = "#cfe3f5", GROUND = "#d9c9a8";
 
 // ---------------------------------------------------------------------------
@@ -79,13 +86,15 @@ function buildCoordInputs() {
     const name = document.createElement("span");
     name.textContent = label;
     grid.appendChild(name);
+    rowEls[key] = [name];
     for (const axis of "xyz") {
       const input = document.createElement("input");
       input.type = "number";          // iPhone shows a keyboard with the minus sign
       input.step = "1";
       input.id = `${key}_${axis}`;
-      input.addEventListener("input", markStale);
+      input.addEventListener("input", () => { markStale(); updateTowerNote(); });
       grid.appendChild(input);
+      rowEls[key].push(input);
     }
   }
 }
@@ -93,6 +102,35 @@ function buildCoordInputs() {
 function fillSelect(select, names, value) {
   select.replaceChildren(...names.map((n) => new Option(n.replace(/_/g, " "), n)));
   if (value) select.value = value;
+}
+
+const rectMode = () => $("inputMode").value === "2";
+
+function updateMode() {
+  const rect = rectMode();
+  for (const [key, label] of POINTS) {
+    const [name, ...inputs] = rowEls[key];
+    if (key in RECT_ROWS) {
+      name.textContent = rect ? RECT_ROWS[key] : label;
+    } else {
+      [name, ...inputs].forEach((el) => el.classList.toggle("hidden", rect));
+    }
+  }
+  $("cornerHint").textContent = HINTS[$("inputMode").value];
+}
+
+// Tells the user straight away when the coordinates make a long bridge.
+let noteTimer = null;
+function updateTowerNote() {
+  clearTimeout(noteTimer);
+  noteTimer = setTimeout(async () => {
+    let text = "";
+    if (pythonReady && ($("suspension").checked || $("seaArch").checked)) {
+      try { text = await call("tower_note", { params: readParams() }); } catch { text = ""; }
+    }
+    $("towerNote").textContent = text;
+    $("towerNote").classList.toggle("hidden", !text);
+  }, 250);
 }
 
 function updateRows() {
@@ -105,11 +143,13 @@ function updateRows() {
 }
 
 function readParams() {
-  const params = {};
+  const params = { rectangle: rectMode() };
   for (const [key, label] of POINTS) {
+    if (rectMode() && !(key in RECT_ROWS)) { params[key] = null; continue; }
+    const shown = rectMode() ? RECT_ROWS[key] : label;
     params[key] = [..."xyz"].map((axis) => {
       const v = $(`${key}_${axis}`).value.trim();
-      if (!/^-?\d+$/.test(v)) throw new Error(`${label} needs whole-number X, Y and Z values.`);
+      if (!/^-?\d+$/.test(v)) throw new Error(`${shown} needs whole-number X, Y and Z values.`);
       return parseInt(v, 10);
     });
   }
@@ -125,6 +165,7 @@ function readParams() {
     cable: $("cable").value,
     floor_y: parseInt(floor, 10),
     over_sea: !$("notOverSea").checked,
+    extra_towers: $("extraTowers").checked,
   };
 }
 
@@ -136,8 +177,9 @@ function markStale() {
   }
 }
 
-["seaArch", "suspension", "guardRails", "notOverSea"].forEach((id) =>
-  $(id).addEventListener("change", () => { updateRows(); markStale(); }));
+["seaArch", "suspension", "guardRails", "notOverSea", "extraTowers"].forEach((id) =>
+  $(id).addEventListener("change", () => { updateRows(); markStale(); updateTowerNote(); }));
+$("inputMode").addEventListener("change", () => { updateMode(); markStale(); updateTowerNote(); });
 ["floorY", "color", "cable", "towerSize"].forEach((id) => $(id).addEventListener("change", markStale));
 
 // ---------------------------------------------------------------------------
@@ -265,7 +307,9 @@ $("sendBtn").onclick = async () => {
 // ---------------------------------------------------------------------------
 // Start-up
 // ---------------------------------------------------------------------------
+let pythonReady = false;
 async function onPythonReady() {
+  pythonReady = true;
   const opts = await call("options");
   seaLevel = opts.sea_level;
   fillSelect($("color"), opts.colors, "white");
@@ -275,6 +319,7 @@ async function onPythonReady() {
 }
 
 buildCoordInputs();
+updateMode();
 updateRows();
 
 if ("serviceWorker" in navigator) {

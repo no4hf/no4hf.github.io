@@ -51,6 +51,7 @@ function readFile(path) {
 const handlers = {
   async options() { return JSON.parse(api.options()); },
   async generate({ params }) { return JSON.parse(api.generate(JSON.stringify(params))); },
+  async tower_note({ params }) { return api.tower_note(JSON.stringify(params)); },
   async save({ name }) {
     const out = JSON.parse(api.save(name));
     return { ...out, schem: readFile(out.path) };

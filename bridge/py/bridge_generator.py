@@ -30,7 +30,10 @@ from schem_writer import write_schem
 SEA_LEVEL = 62               # default floor (sea level): arches and towers stop here
 RISE_RATIO = 0.02            # road arch height = 2% of span
 SAG_RATIO = 0.10             # cable sag = 10% of the span it hangs across
-TOWER_U = (0.2, 0.8)         # tower / arch-foot positions along the bridge
+TOWER_U = (0.2, 0.8)         # tower / arch-foot positions for a 2-tower bridge
+EXTRA_TOWER_LENGTH = 400     # bridges longer than this get extra towers...
+BLOCKS_PER_TOWER = 400 / 3   # ...one tower per 133.3 blocks of length
+END_SPAN_RATIO = 1 / 3       # end span = 1/3 of a tower-to-tower span (1/5 : 3/5 with 2 towers)
 TOWER_EXTRA_HEIGHT = 3       # tower blocks above the cable attachment point
 HANGER_SPACING = 3           # hanger, air, air
 SPANDREL_SPACING = 6         # brick column every N blocks between arch and road (1 = solid)
@@ -70,6 +73,7 @@ class BridgeConfig:
     cable_block: str = "minecraft:iron_bars"
     floor_y: int = SEA_LEVEL             # Y the arch feet and towers come down to
     over_sea: bool = True                # False = custom floor (only changes the preview colour)
+    extra_towers: bool = True            # long bridges get more than 2 towers
 
     @property
     def tower_block(self):
@@ -244,16 +248,65 @@ def build_deck(grid, road):
             set_block(grid, (x, low + 1, z), f"{ROAD_SLAB}[type=bottom]")
 
 
+def rectangle_corners(a, b):
+    """
+    Turn two opposite corners of a rectangle into Start 1/2 and End 1/2.
+    The bridge runs along the rectangle's longer side (X if it's a square);
+    corner A's Y is used at the start and corner B's Y at the end.
+    """
+    (ax, ay, az), (bx, by, bz) = a, b
+    if abs(bx - ax) >= abs(bz - az):               # runs along X
+        return (ax, ay, az), (ax, ay, bz), (bx, by, az), (bx, by, bz)
+    return (ax, ay, az), (bx, ay, az), (ax, by, bz), (bx, by, bz)
+
+
+def tower_count(length, extra_towers=True):
+    """2 towers up to 400 blocks, then one per 133.3 blocks (401 -> 3, 534 -> 4 ...)."""
+    if not extra_towers or length <= EXTRA_TOWER_LENGTH:
+        return 2
+    return int(length // BLOCKS_PER_TOWER)
+
+
+def tower_positions(cfg, geo):
+    """
+    Tower / arch-foot positions (u, 0..1). Evenly spaced, with each end span
+    1/3 of a tower-to-tower span - so 2 towers land at 1/5 and 4/5. Rounded
+    to whole blocks and mirrored, so the bridge is always symmetrical.
+    """
+    n = tower_count(geo.length, cfg.extra_towers)
+    gap = 1 / ((n - 1) + 2 * END_SPAN_RATIO)
+    end = END_SPAN_RATIO * gap
+    length = max(geo.length, 1)
+    # 1x1 towers centre on a block; 2x2 towers centre on the seam between two blocks
+    shift = 0.5 if cfg.tower_size == 2 else 0.0
+    half = [(round((end + i * gap) * length - shift) + shift) / length for i in range(n // 2)]
+    middle = [0.5] if n % 2 else []
+    return half + middle + [1 - u for u in reversed(half)]
+
+
+def tower_note(cfg):
+    """One-line message for the window when a bridge gets extra towers ('' otherwise)."""
+    length = compute_geometry(cfg).length
+    n = tower_count(length, True)
+    if n == 2:
+        return ""
+    if not cfg.extra_towers:
+        return f"This bridge is {length:.0f} blocks long - extra towers are off, using 2."
+    return f"This bridge is {length:.0f} blocks long, so it gets {n} towers instead of 2."
+
+
 def arch_segments(cfg, geo):
     """
-    The three arch pieces as (u_from, u_to, u_peak, peak_y):
-      half arch  start -> 1/5   (highest at the start, foot on the floor at 1/5)
-      main arch  1/5   -> 4/5   (highest in the middle)
-      half arch  4/5   -> end   (foot on the floor at 4/5, highest at the end)
+    Arch pieces as (u_from, u_to, u_peak, peak_y), with a foot under every tower:
+      half arch  start -> first tower  (highest at the start)
+      full arch  between each pair of towers (highest in the middle)
+      half arch  last tower -> end     (highest at the end)
     Each peak sits 1 block under the road above it.
     """
-    u0, u1 = TOWER_U
-    pieces = [(0.0, u0, 0.0), (u0, u1, (u0 + u1) / 2), (u1, 1.0, 1.0)]
+    towers = tower_positions(cfg, geo)
+    pieces = [(0.0, towers[0], 0.0)]
+    pieces += [(a, b, (a + b) / 2) for a, b in zip(towers, towers[1:])]
+    pieces.append((towers[-1], 1.0, 1.0))
     return [(a, b, p, math.floor(round_half(deck_point(cfg, geo, p, 0.5)[1])) - 1)
             for a, b, p in pieces]
 
@@ -303,12 +356,13 @@ def build_guard_rails(grid, cfg, geo, road):
 
 
 def plan_suspension(cfg, geo):
-    """Work out sag, cable attachment heights and tower tops."""
-    main_len = (TOWER_U[1] - TOWER_U[0]) * geo.length
-    side_len = TOWER_U[0] * geo.length
+    """Work out tower positions, sag, cable attachment heights and tower tops."""
+    towers = tower_positions(cfg, geo)
+    main_len = max(b - a for a, b in zip(towers, towers[1:])) * geo.length
+    side_len = towers[0] * geo.length
     sag = SAG_RATIO * main_len
     attach = [to_block(max(cable_clearance(cfg, geo, u, s) for s in (0, 1)) + sag)
-              for u in TOWER_U]
+              for u in towers]
     tower_top = [a + TOWER_EXTRA_HEIGHT for a in attach]
 
     def side_sag(side, ua, ya, ub, yb):
@@ -324,20 +378,24 @@ def plan_suspension(cfg, geo):
     for side in (0, 1):
         start_y = cable_clearance(cfg, geo, 0.0, side)
         end_y = cable_clearance(cfg, geo, 1.0, side)
-        side_sags[side] = (side_sag(side, 0.0, start_y, TOWER_U[0], attach[0]),
-                           side_sag(side, TOWER_U[1], attach[1], 1.0, end_y))
-    return {"sag": sag, "attach": attach, "tower_top": tower_top, "side_sags": side_sags}
+        side_sags[side] = (side_sag(side, 0.0, start_y, towers[0], attach[0]),
+                           side_sag(side, towers[-1], attach[-1], 1.0, end_y))
+    return {"towers": towers, "sag": sag, "attach": attach, "tower_top": tower_top,
+            "side_sags": side_sags}
 
 
 def cable_y(cfg, geo, plan, u, side):
-    (u0, u1), (a, b) = TOWER_U, plan["attach"]
-    if u <= u0:
-        return sagging_curve(u, 0.0, cable_clearance(cfg, geo, 0.0, side), u0, a,
+    """Cable height: end spans from the road ends, sagging spans between towers."""
+    towers, attach = plan["towers"], plan["attach"]
+    if u <= towers[0]:
+        return sagging_curve(u, 0.0, cable_clearance(cfg, geo, 0.0, side), towers[0], attach[0],
                              plan["side_sags"][side][0])
-    if u >= u1:
-        return sagging_curve(u, u1, b, 1.0, cable_clearance(cfg, geo, 1.0, side),
+    if u >= towers[-1]:
+        return sagging_curve(u, towers[-1], attach[-1], 1.0, cable_clearance(cfg, geo, 1.0, side),
                              plan["side_sags"][side][1])
-    low = cable_clearance(cfg, geo, 0.5, side)
+    j = max(i for i, t in enumerate(towers[:-1]) if t <= u)
+    u0, u1, a, b = towers[j], towers[j + 1], attach[j], attach[j + 1]
+    low = cable_clearance(cfg, geo, (u0 + u1) / 2, side)     # 2 blocks over the road mid-span
     return sagging_curve(u, u0, a, u1, b, (a + b) / 2 - low)
 
 
@@ -350,14 +408,29 @@ def tower_footprint(anchor, offset, size):
     return [(anchor[0] + i * dx, anchor[1] + j * dz) for i in (0, 1) for j in (0, 1)]
 
 
+def tower_anchor(cfg, geo, u, side):
+    """
+    Column a tower grows from. A 2x2 tower is two blocks long along the road,
+    so its anchor is pulled back half a block - that centres it on its position
+    and keeps towers at mirrored positions exactly symmetrical.
+    """
+    if cfg.tower_size == 1:
+        return outer_cell(cfg, geo, u, side)
+    x, _, z = deck_point(cfg, geo, u, side)
+    ox, oz = geo.offsets[side]
+    if ox == 0:                                    # road runs along X
+        return to_block(x - 0.5), to_block(z) + oz
+    return to_block(x) + ox, to_block(z - 0.5)
+
+
 def build_towers(grid, cfg, geo, plan):
-    """Towers on both sides at 1/5 and 4/5, plus a crossbeam at the top of each pair."""
+    """Towers on both sides at every tower position, plus a crossbeam at the top of each pair."""
     tower_cells = set()
-    for i, u in enumerate(TOWER_U):
+    for i, u in enumerate(plan["towers"]):
         top = plan["tower_top"][i]
         pair = []
         for side in (0, 1):
-            footprint = tower_footprint(outer_cell(cfg, geo, u, side), geo.offsets[side],
+            footprint = tower_footprint(tower_anchor(cfg, geo, u, side), geo.offsets[side],
                                         cfg.tower_size)
             base = cfg.floor_y if cfg.sea_arch else math.floor(edge_level(cfg, geo, u, side)) - 1
             for x, z in footprint:
@@ -436,7 +509,8 @@ def validate_config(cfg):
     if geo.length < 5:
         errors.append("The bridge must be at least 5 blocks long.")
     if geo.width < 1 or (0, 0) in geo.offsets:
-        errors.append("Start 1 / Start 2 (and End 1 / End 2) must be different columns.")
+        errors.append("Start 1 / Start 2 (and End 1 / End 2) must be different columns "
+                      "(in rectangle mode, the corners must differ in both X and Z).")
     if cfg.sea_arch and not errors:
         mid = deck_point(cfg, geo, 0.5, 0.5)[1]
         if mid < cfg.floor_y + 3:
@@ -467,7 +541,7 @@ def generate_bridge(cfg):
         tower_cells = build_towers(grid, cfg, geo, plan)
         cable_lowest = build_cables(grid, cfg, geo, plan)
         build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells)
-        info.update(sag=plan["sag"], tower_top=plan["tower_top"])
+        info.update(sag=plan["sag"], tower_top=plan["tower_top"], towers=len(plan["towers"]))
 
     info["blocks"] = len(grid)
     return grid, info
@@ -482,7 +556,8 @@ def summarize(info, origin=None, size=None):
         lines += [f"Size (W x H x L): {size[0]} x {size[1]} x {size[2]}",
                   f"Paste min corner at: {origin[0]}, {origin[1]}, {origin[2]}"]
     if "sag" in info:
-        lines.insert(1, f"Main cable sag: {info['sag']:.1f}   Tower tops: Y={info['tower_top'][0]}, Y={info['tower_top'][1]}")
+        tops = ", ".join(f"Y={y}" for y in info["tower_top"])
+        lines.insert(1, f"Towers: {info['towers']}   Cable sag: {info['sag']:.1f}   Tower tops: {tops}")
     return "\n".join(lines)
 
 
@@ -669,18 +744,51 @@ def run_gui():
             self._on_option_change()
 
         # ---- layout
+        # In rectangle mode only two rows are shown: Start 1 becomes "Corner A"
+        # and End 2 becomes "Corner B" (their values are kept when switching back).
+        RECT_ROWS = {"Start 1": "Corner A", "End 2": "Corner B"}
+
         def _build_point_inputs(self):
             frame = ttk.LabelFrame(self, text="Road corners (block coordinates)")
             frame.grid(row=0, column=0, padx=10, pady=(10, 5), sticky="ew")
+            self.rect_mode = tk.BooleanVar()
+            mode = ttk.Frame(frame)
+            mode.grid(row=0, column=0, columnspan=4, sticky="w", padx=5, pady=(2, 4))
+            ttk.Radiobutton(mode, text="4 corners", variable=self.rect_mode, value=False,
+                            command=self._on_mode_change).pack(side="left")
+            ttk.Radiobutton(mode, text="2 opposite corners (rectangle)", variable=self.rect_mode,
+                            value=True, command=self._on_mode_change).pack(side="left", padx=(10, 0))
             for col, axis in enumerate("XYZ", start=1):
-                ttk.Label(frame, text=axis).grid(row=0, column=col)
-            for row, name in enumerate(self.POINT_NAMES, start=1):
-                ttk.Label(frame, text=name).grid(row=row, column=0, sticky="w", padx=5)
+                ttk.Label(frame, text=axis).grid(row=1, column=col)
+            self.point_rows = {}
+            for row, name in enumerate(self.POINT_NAMES, start=2):
+                label = ttk.Label(frame, text=name)
+                label.grid(row=row, column=0, sticky="w", padx=5)
+                widgets = [label]
                 self.point_vars[name] = []
                 for col in range(3):
                     var = tk.StringVar()
-                    ttk.Entry(frame, textvariable=var, width=8).grid(row=row, column=col + 1, padx=2, pady=2)
+                    var.trace_add("write", lambda *_: self._update_tower_note())
+                    entry = ttk.Entry(frame, textvariable=var, width=8)
+                    entry.grid(row=row, column=col + 1, padx=2, pady=2)
+                    widgets.append(entry)
                     self.point_vars[name].append(var)
+                self.point_rows[name] = widgets
+            self.rect_hint = ttk.Label(frame, foreground="gray",
+                                       text="The bridge runs along the rectangle's longer side.")
+            self.rect_hint.grid(row=6, column=0, columnspan=4, sticky="w", padx=5)
+            self.rect_hint.grid_remove()
+
+        def _on_mode_change(self):
+            rect = self.rect_mode.get()
+            for name, widgets in self.point_rows.items():
+                if name in self.RECT_ROWS:
+                    widgets[0].configure(text=self.RECT_ROWS[name] if rect else name)
+                else:
+                    for w in widgets:
+                        w.grid_remove() if rect else w.grid()
+            self.rect_hint.grid() if rect else self.rect_hint.grid_remove()
+            self._update_tower_note()
 
         def _build_options(self):
             frame = ttk.LabelFrame(self, text="Options")
@@ -703,6 +811,12 @@ def run_gui():
             self.floor_var = tk.StringVar(value=str(SEA_LEVEL))
             self.floor_entry = ttk.Entry(floor_row, textvariable=self.floor_var, width=6)
             self.floor_entry.pack(side="left", padx=4)
+            self.extra_towers = tk.BooleanVar(value=True)
+            ttk.Checkbutton(frame, text=f"Extra towers on bridges over {EXTRA_TOWER_LENGTH} blocks",
+                            variable=self.extra_towers,
+                            command=self._on_option_change).grid(row=5, column=0, sticky="w")
+            self.tower_note = ttk.Label(frame, text="", foreground="#b35c00", wraplength=330, justify="left")
+            self.tower_note.grid(row=6, column=0, sticky="w", padx=(22, 0))
 
         def _build_materials(self):
             frame = ttk.LabelFrame(self, text="Materials")
@@ -737,6 +851,32 @@ def run_gui():
             else:
                 self.floor_var.set(str(SEA_LEVEL))         # back to sea level
                 self.floor_entry.configure(state="disabled")
+            self._update_tower_note()
+
+        def _read_points(self):
+            """The four corners - worked out from Corner A / B in rectangle mode."""
+            names = list(self.RECT_ROWS) if self.rect_mode.get() else self.POINT_NAMES
+            points = []
+            for name in names:
+                label = self.RECT_ROWS[name] if self.rect_mode.get() else name
+                try:
+                    points.append(tuple(int(v.get()) for v in self.point_vars[name]))
+                except ValueError:
+                    raise ValueError(f"{label} needs whole-number X, Y and Z values.")
+            return rectangle_corners(*points) if self.rect_mode.get() else points
+
+        def _update_tower_note(self):
+            """Tell the user straight away when the coordinates give a long bridge."""
+            if not hasattr(self, "tower_note"):
+                return
+            text = ""
+            if self.suspension.get() or self.sea_arch.get():
+                try:
+                    cfg = BridgeConfig(*self._read_points(), extra_towers=self.extra_towers.get())
+                    text = tower_note(cfg)
+                except (ValueError, ZeroDivisionError):
+                    text = ""                               # coordinates not finished yet
+            self.tower_note.configure(text=text)
 
         def _read_floor(self):
             if not self.not_over_sea.get():
@@ -747,14 +887,8 @@ def run_gui():
                 raise ValueError("Floor Y needs a whole number.")
 
         def _read_config(self):
-            points = []
-            for name in self.POINT_NAMES:
-                try:
-                    points.append(tuple(int(v.get()) for v in self.point_vars[name]))
-                except ValueError:
-                    raise ValueError(f"{name} needs whole-number X, Y and Z values.")
             return BridgeConfig(
-                *points,
+                *self._read_points(),
                 sea_arch=self.sea_arch.get(),
                 suspension=self.suspension.get(),
                 guard_rails=self.guard_rails.get(),
@@ -763,6 +897,7 @@ def run_gui():
                 cable_block=CABLE_MATERIALS[self.cable.get()],
                 floor_y=self._read_floor(),
                 over_sea=not self.not_over_sea.get(),
+                extra_towers=self.extra_towers.get(),
             )
 
         def _on_generate(self):

@@ -24,15 +24,20 @@ def options():
         "colors": bg.CONCRETE_COLORS,
         "cables": list(bg.CABLE_MATERIALS),
         "sea_level": bg.SEA_LEVEL,
+        "extra_tower_length": bg.EXTRA_TOWER_LENGTH,
     })
 
 
-def generate(params_json):
-    """Build the bridge and return the preview data (no file is written yet)."""
-    global _last_grid
-    p = json.loads(params_json)
-    cfg = bg.BridgeConfig(
-        tuple(p["start1"]), tuple(p["start2"]), tuple(p["end1"]), tuple(p["end2"]),
+def _corners(p):
+    """Four corners from the page - in rectangle mode, from Corner A / Corner B."""
+    if p.get("rectangle"):
+        return bg.rectangle_corners(tuple(p["start1"]), tuple(p["end2"]))
+    return tuple(p["start1"]), tuple(p["start2"]), tuple(p["end1"]), tuple(p["end2"])
+
+
+def _config(p):
+    return bg.BridgeConfig(
+        *_corners(p),
         sea_arch=p["sea_arch"],
         suspension=p["suspension"],
         guard_rails=p["guard_rails"],
@@ -41,7 +46,22 @@ def generate(params_json):
         cable_block=bg.CABLE_MATERIALS[p["cable"]],
         floor_y=int(p["floor_y"]),
         over_sea=p["over_sea"],
+        extra_towers=p["extra_towers"],
     )
+
+
+def tower_note(params_json):
+    """Message shown under the options when the bridge gets extra towers ('' if not)."""
+    try:
+        return bg.tower_note(_config(json.loads(params_json)))
+    except Exception:
+        return ""                     # coordinates not finished yet
+
+
+def generate(params_json):
+    """Build the bridge and return the preview data (no file is written yet)."""
+    global _last_grid
+    cfg = _config(json.loads(params_json))
     grid, info = bg.generate_bridge(cfg)
     geo = bg.compute_geometry(cfg)
     _last_grid = grid

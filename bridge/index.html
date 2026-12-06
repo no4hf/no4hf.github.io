@@ -123,6 +123,7 @@
     canvas.view { width: 100%; display: block; border-radius: 10px; background: #fff; margin-bottom: 10px; }
     #summary { font-size: 14px; color: var(--sub); white-space: pre-line; margin: 0 0 10px; }
     .label { font-size: 13px; color: var(--sub); margin: 4px 0; }
+    .hint.warn { color: #b35c00; font-weight: 600; }
     .hidden { display: none !important; }
   </style>
 </head>
@@ -133,10 +134,15 @@
 
   <div class="card">
     <h2>Road corners</h2>
+    <div class="row"><span>Input</span>
+      <select id="inputMode">
+        <option value="4">4 corners</option>
+        <option value="2">2 corners (rectangle)</option>
+      </select></div>
     <div class="coords" id="coords">
       <span></span><span class="ax">X</span><span class="ax">Y</span><span class="ax">Z</span>
     </div>
-    <p class="hint">Start 1 and Start 2 are the two edges of the road at one end; End 1 and End 2 at the other.</p>
+    <p class="hint" id="cornerHint">Start 1 and Start 2 are the two edges of the road at one end; End 1 and End 2 at the other.</p>
   </div>
 
   <div class="card">
@@ -151,6 +157,9 @@
       <label class="switch"><input type="checkbox" id="notOverSea"><span></span></label></div>
     <div class="row hidden" id="floorRow"><label for="floorY">Floor Y</label>
       <input type="number" class="small" id="floorY" value="62" step="1"></div>
+    <div class="row"><label for="extraTowers">Extra towers on bridges over 400 blocks</label>
+      <label class="switch"><input type="checkbox" id="extraTowers" checked><span></span></label></div>
+    <p class="hint warn hidden" id="towerNote"></p>
   </div>
 
   <div class="card">
