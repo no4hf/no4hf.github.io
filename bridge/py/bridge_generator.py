@@ -229,19 +229,39 @@ def outer_cells(cfg, geo, side):
 
 
 def compute_road_columns(cfg, geo):
-    """{(x, z): (level, u)} - level is a road height rounded to 0.5."""
+    """
+    {(x, z): (level, u)} - level is a road height rounded to 0.5.
+
+    Sampling the road surface decides WHICH columns are road. Each column's
+    height then comes from its row along the bridge (its X on a bridge that runs
+    along X, its Z otherwise), so every row across the road has one height - even
+    on a diagonal bridge, where a column on the slanted edge would otherwise pick
+    up a stray half-step. A slope across the road (different Y at the two edges)
+    is still followed.
+    """
     n_u = max(2, math.ceil(geo.sample_len * SAMPLES_PER_BLOCK))
     n_v = max(2, math.ceil(geo.width * SAMPLES_PER_BLOCK))
-    samples = {}
+    cells = set()
     for u in sample_us(n_u):
         for v in sample_us(n_v):
-            x, y, z = deck_point(cfg, geo, u, v)
-            samples.setdefault((to_block(x), to_block(z)), []).append((y, u))
+            x, _, z = deck_point(cfg, geo, u, v)
+            cells.add((to_block(x), to_block(z)))
+
+    along_x = geo.offsets[0][0] == 0             # side step is in Z -> runs along X
+    pick = (lambda p: p[0]) if along_x else (lambda p: p[2])
+    a0 = pick(midpoint(cfg.start1, cfg.start2))
+    a1 = pick(midpoint(cfg.end1, cfg.end2))
+    span = (a1 - a0) or 1
+    clamp = lambda t: min(max(t, 0.0), 1.0)
+
     road = {}
-    for cell, pts in samples.items():
-        y = sum(p[0] for p in pts) / len(pts)
-        u = sum(p[1] for p in pts) / len(pts)
-        road[cell] = (round_half(y), u)
+    for x, z in cells:
+        along, lateral = (x, z) if along_x else (z, x)
+        u = clamp((along - a0) / span)
+        e0, e1 = deck_point(cfg, geo, u, 0), deck_point(cfg, geo, u, 1)
+        l0, l1 = (e0[2], e1[2]) if along_x else (e0[0], e1[0])
+        v = clamp((lateral - l0) / (l1 - l0)) if l1 != l0 else 0.5
+        road[(x, z)] = (round_half(deck_point(cfg, geo, u, v)[1]), u)
     return road
 
 
@@ -359,6 +379,67 @@ def build_support_arch(grid, cfg, geo, road):
             place_column(grid, x, z, top + 1, road_bottom - 1, ARCH_BLOCK)
 
 
+def side_line(cfg, geo, road, side):
+    """
+    The line of columns just outside one edge of the road, taken from the road's
+    own edge blocks - so rails, towers, cables and hangers always sit right
+    against the road, even on a diagonal bridge.
+
+    Returns an ordered list of dicts:
+        cell  (x, z)   the column
+        u              position along the bridge (0..1)
+        level          road height at the edge beside it (whole or half block)
+        main           True for the one column per row along the bridge;
+                       False for corner blocks added where the edge steps sideways.
+                       The rail skips those (a staircase of solid blocks looks fine),
+                       but the cable uses them - bars don't connect diagonally.
+    """
+    ox, oz = geo.offsets[side]
+    along_x = ox == 0                       # side step is in Z -> bridge runs along X
+    out = oz if along_x else ox             # +1 / -1: which way is "outside"
+
+    def split(cell):                        # (along, lateral)
+        return (cell[0], cell[1]) if along_x else (cell[1], cell[0])
+
+    def join(along, lateral):
+        return (along, lateral) if along_x else (lateral, along)
+
+    edges = {}                               # along -> (lateral of the road's edge block)
+    for cell in road:
+        a, lat = split(cell)
+        if a not in edges or (lat - edges[a]) * out > 0:
+            edges[a] = lat
+
+    line = []
+    rows = sorted(edges)
+    for i, a in enumerate(rows):
+        level, u = road[join(a, edges[a])]
+        rail = edges[a] + out
+        line.append({"cell": join(a, rail), "u": u, "level": level, "main": True})
+        if i + 1 < len(rows) and rows[i + 1] == a + 1:
+            nxt_level, nxt_u = road[join(a + 1, edges[a + 1])]
+            nxt = edges[a + 1] + out
+            if (nxt - rail) * out > 0:      # edge steps outward: corner on this row
+                for lat in range(rail + out, nxt + out, out):
+                    line.append({"cell": join(a, lat), "u": u, "level": level, "main": False})
+            elif nxt != rail:               # edge steps inward: corner on the next row
+                for lat in range(rail, nxt, -out):
+                    line.append({"cell": join(a + 1, lat), "u": nxt_u, "level": nxt_level,
+                                 "main": False})
+    return line
+
+
+def main_steps(line):
+    """Steps-from-the-middle for every entry; corner blocks share their row's value."""
+    mains = [e for e in line if e["main"]]
+    steps = dict(zip((id(e) for e in mains), steps_from_middle(len(mains))))
+    current, out = 0, []
+    for e in line:
+        current = steps.get(id(e), current)
+        out.append(current)
+    return out
+
+
 # Guard rail pattern, one entry per column, repeating every 6 columns:
 #   gap, post, diagonal, centre, diagonal, post   ->   |X| |X| ...
 RAIL_PATTERN = ("gap", "post", "diag", "centre", "diag", "post")
@@ -405,11 +486,14 @@ def build_guard_rails(grid, cfg, geo, road):
     between two X's - both halves of the bridge then mirror each other.
     """
     for side in (0, 1):
-        cells = [(c, u) for c, u in outer_cells(cfg, geo, side) if c not in road]
+        line = side_line(cfg, geo, road, side)
         # counted outward from the middle; an even count gets a double gap there
-        for step, ((x, z), u) in zip(steps_from_middle(len(cells)), cells):
+        for step, entry in zip(main_steps(line), line):
+            if not entry["main"]:
+                continue                       # corner blocks are for the cable only
+            x, z = entry["cell"]
             kind = RAIL_PATTERN[step % len(RAIL_PATTERN)]
-            rail_column(grid, cfg, x, z, edge_level(cfg, geo, u, side), kind)
+            rail_column(grid, cfg, x, z, entry["level"], kind)
 
 
 def plan_suspension(cfg, geo):
@@ -465,30 +549,40 @@ def tower_footprint(anchor, offset, size):
     return [(anchor[0] + i * dx, anchor[1] + j * dz) for i in (0, 1) for j in (0, 1)]
 
 
-def tower_anchor(cfg, geo, u, side):
+def tower_anchor(cfg, geo, line, u, side):
     """
-    Column a tower grows from. A 2x2 tower is two blocks long along the road,
-    so its anchor is pulled back half a block - that centres it on its position
-    and keeps towers at mirrored positions exactly symmetrical.
+    Column a tower grows from: on the side line, right against the road.
+    A 2x2 tower is two blocks long along the road, so its anchor is pulled back
+    half a block - that centres it on its position and keeps towers at mirrored
+    positions exactly symmetrical. On a diagonal edge it uses the outermost of
+    its two rows, so it never overlaps the road.
     """
-    if cfg.tower_size == 1:
-        return outer_cell(cfg, geo, u, side)
-    x, _, z = deck_point(cfg, geo, u, side)
     ox, oz = geo.offsets[side]
-    if ox == 0:                                    # road runs along X
-        return to_block(x - 0.5), to_block(z) + oz
-    return to_block(x) + ox, to_block(z - 0.5)
+    along_x = ox == 0
+    out = oz if along_x else ox
+    x, _, z = deck_point(cfg, geo, u, side)
+    along = x if along_x else z
+    rows = {(e["cell"][0] if along_x else e["cell"][1]): (e["cell"][1] if along_x else e["cell"][0])
+            for e in line if e["main"]}
+    nearest = lambda a: min(rows, key=lambda r: abs(r - a))
+    if cfg.tower_size == 1:
+        a = nearest(to_block(along))
+        lat = rows[a]
+    else:
+        a = nearest(to_block(along - 0.5))
+        lat = max(rows[a], rows.get(a + 1, rows[a]), key=lambda v: v * out)
+    return (a, lat) if along_x else (lat, a)
 
 
-def build_towers(grid, cfg, geo, plan):
+def build_towers(grid, cfg, geo, plan, lines):
     """Towers on both sides at every tower position, plus a crossbeam at the top of each pair."""
     tower_cells = set()
     for i, u in enumerate(plan["towers"]):
         top = plan["tower_top"][i]
         pair = []
         for side in (0, 1):
-            footprint = tower_footprint(tower_anchor(cfg, geo, u, side), geo.offsets[side],
-                                        cfg.tower_size)
+            footprint = tower_footprint(tower_anchor(cfg, geo, lines[side], u, side),
+                                        geo.offsets[side], cfg.tower_size)
             base = cfg.floor_y if cfg.sea_arch else math.floor(edge_level(cfg, geo, u, side)) - 1
             for x, z in footprint:
                 place_column(grid, x, z, base, top, cfg.tower_block)
@@ -520,15 +614,16 @@ def rasterize_cable(points):
     return blocks
 
 
-def build_cables(grid, cfg, geo, plan):
-    """Two cables, one per side. Returns {side: {(x, z): lowest bar y}} for hangers."""
+def build_cables(grid, cfg, geo, plan, lines):
+    """Two cables along the side lines. Returns {side: {(x, z): lowest bar y}} for hangers."""
     lowest = {}
-    n = max(2, math.ceil(geo.sample_len * SAMPLES_PER_BLOCK * 2))
     for side in (0, 1):
         points = []
-        for u in [0.0] + sample_us(n) + [1.0]:
-            x, z = outer_cell(cfg, geo, u, side)
-            p = (x, z, to_block(cable_y(cfg, geo, plan, u, side)))
+        for entry in lines[side]:
+            x, z = entry["cell"]
+            y = to_block(cable_y(cfg, geo, plan, entry["u"], side))
+            floor = rail_top_y(entry["level"]) + 1 if cfg.guard_rails else math.ceil(entry["level"]) + 1
+            p = (x, z, max(y, floor))                   # never inside the rail or the road
             if not points or points[-1] != p:
                 points.append(p)
         lowest[side] = {}
@@ -538,17 +633,18 @@ def build_cables(grid, cfg, geo, plan):
     return lowest
 
 
-def build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells):
+def build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells, lines):
     """Vertical bars from cable to road (or rail top) every HANGER_SPACING blocks."""
     for side in (0, 1):
-        cells = outer_cells(cfg, geo, side)
-        for step, ((x, z), u) in zip(steps_from_middle(len(cells)), cells):
+        line = lines[side]
+        for step, entry in zip(main_steps(line), line):
+            x, z = entry["cell"]
             # counted from the middle so both halves of the bridge match
-            if step % HANGER_SPACING or (x, z) in tower_cells or (x, z) in road:
+            if not entry["main"] or step % HANGER_SPACING or (x, z) in tower_cells or (x, z) in road:
                 continue
             if (x, z) not in cable_lowest[side]:
                 continue
-            level = edge_level(cfg, geo, u, side)
+            level = entry["level"]
             bottom = rail_top_y(level) + 1 if cfg.guard_rails else math.floor(level)
             top = cable_lowest[side][(x, z)] - 1
             if bottom <= top:
@@ -596,9 +692,10 @@ def generate_bridge(cfg):
         plan = plan_suspension(cfg, geo)
         if max(plan["tower_top"]) > MAX_Y:
             raise ValueError("Towers would go above the build limit - lower the bridge or shorten it.")
-        tower_cells = build_towers(grid, cfg, geo, plan)
-        cable_lowest = build_cables(grid, cfg, geo, plan)
-        build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells)
+        lines = {side: side_line(cfg, geo, road, side) for side in (0, 1)}
+        tower_cells = build_towers(grid, cfg, geo, plan, lines)
+        cable_lowest = build_cables(grid, cfg, geo, plan, lines)
+        build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells, lines)
         info.update(sag=plan["sag"], tower_top=plan["tower_top"], towers=len(plan["towers"]))
 
     info["blocks"] = len(grid)
