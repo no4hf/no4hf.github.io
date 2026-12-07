@@ -7,7 +7,7 @@ Optional parts:
   * Sea-level arch  - brick main arch + two half arches, feet on the floor (Y=62 by default) at 1/5 and 4/5
   * Not over sea    - lets the user replace the Y=62 sea-level floor with their own ground height
   * Suspension      - concrete towers at 1/5 and 4/5, cables, hangers, crossbeams
-  * Guard rails     - concrete slab / zig-zag / slab rails one block outside the road
+  * Guard rails     - concrete rails with a slab X pattern, one block outside the road
 
 Layout of this file:
   1. Constants and block lists
@@ -110,13 +110,15 @@ def horizontal_distance(p, q):
 
 
 def to_block(value):
-    """Round half up (Python's round() uses banker's rounding)."""
-    return math.floor(value + 0.5)
+    """Round half up (Python's round() uses banker's rounding). The tiny rounding
+    first stops floating-point noise from rounding two mirrored spots differently."""
+    return math.floor(round(value, 6) + 0.5)
 
 
 def round_half(value):
-    """Round to the nearest 0.5 - road heights may use slabs."""
-    return math.floor(value * 2 + 0.5) / 2
+    """Round to the nearest 0.5 - road heights may use slabs. The tiny rounding
+    first stops floating-point noise from rounding two mirrored spots differently."""
+    return math.floor(round(value * 2, 6) + 0.5) / 2
 
 
 def sign(value):
@@ -198,16 +200,32 @@ def outer_cell(cfg, geo, u, side):
     return to_block(x) + ox, to_block(z) + oz
 
 
+def sample_us(count):
+    """`count` evenly spaced positions along the bridge, each in the middle of its
+    step - so no sample sits exactly on a block boundary, and samples from the two
+    halves of the bridge mirror each other exactly."""
+    return [(i + 0.5) / count for i in range(count)]
+
+
+def steps_from_middle(count):
+    """For a row of `count` columns: how many columns each one is from the middle
+    (an even row has two middle columns, both 0). Used to keep patterns symmetrical."""
+    middle = (count - 1) / 2
+    return [int(abs(k - middle) - middle % 1) for k in range(count)]
+
+
 def outer_cells(cfg, geo, side):
-    """Ordered [(cell, u)] along one side of the road, one entry per column."""
+    """Ordered [(cell, u)] along one side of the road, one entry per column
+    (u = the average position of the samples that fall in that column)."""
     n = max(2, math.ceil(geo.sample_len * SAMPLES_PER_BLOCK))
     cells = []
-    for i in range(n + 1):
-        u = i / n
+    for u in sample_us(n):
         cell = outer_cell(cfg, geo, u, side)
-        if not cells or cells[-1][0] != cell:
-            cells.append((cell, u))
-    return cells
+        if cells and cells[-1][0] == cell:
+            cells[-1][1].append(u)
+        else:
+            cells.append((cell, [u]))
+    return [(cell, sum(us) / len(us)) for cell, us in cells]
 
 
 def compute_road_columns(cfg, geo):
@@ -215,10 +233,9 @@ def compute_road_columns(cfg, geo):
     n_u = max(2, math.ceil(geo.sample_len * SAMPLES_PER_BLOCK))
     n_v = max(2, math.ceil(geo.width * SAMPLES_PER_BLOCK))
     samples = {}
-    for i in range(n_u + 1):
-        u = i / n_u
-        for j in range(n_v + 1):
-            x, y, z = deck_point(cfg, geo, u, j / n_v)
+    for u in sample_us(n_u):
+        for v in sample_us(n_v):
+            x, y, z = deck_point(cfg, geo, u, v)
             samples.setdefault((to_block(x), to_block(z)), []).append((y, u))
     road = {}
     for cell, pts in samples.items():
@@ -232,7 +249,7 @@ def cable_clearance(cfg, geo, u, side):
     """Lowest Y a cable bar may sit at, above the road (or above the rail)."""
     level = edge_level(cfg, geo, u, side)
     if cfg.guard_rails:
-        return math.floor(level) + 3          # just above the rail's top slab
+        return rail_top_y(level) + 1          # just above the rail's top row
     return math.ceil(level) + 2               # 2 blocks above the road
 
 
@@ -337,22 +354,62 @@ def build_support_arch(grid, cfg, geo, road):
         bottom = max(cfg.floor_y, min(top, to_block(min(neighbours))))
         place_column(grid, x, z, bottom, top, ARCH_BLOCK)
         # vertical spandrel columns between the arch and the road
-        if to_block(u * geo.length) % SPANDREL_SPACING == 0 and top + 1 <= road_bottom - 1:
+        from_middle = to_block(abs(u - 0.5) * geo.length)  # counted from the middle: symmetrical
+        if from_middle % SPANDREL_SPACING == 0 and top + 1 <= road_bottom - 1:
             place_column(grid, x, z, top + 1, road_bottom - 1, ARCH_BLOCK)
 
 
+# Guard rail pattern, one entry per column, repeating every 6 columns:
+#   gap, post, diagonal, centre, diagonal, post   ->   |X| |X| ...
+RAIL_PATTERN = ("gap", "post", "diag", "centre", "diag", "post")
+
+
+# Each rail column drawn in half blocks, bottom (0) to top (7) - 4 blocks tall.
+# Halves 0 and 7 are the bottom and top rows; 2-5 hold the X.
+RAIL_HALVES = {
+    "gap":    (0, 7),
+    "post":   (0, 1, 6, 7),
+    "diag":   (0, 2, 5, 7),
+    "centre": (0, 3, 4, 7),
+}
+
+
+def rail_top_y(level):
+    """Block Y of the rail's top row for a road at `level` (whole or half block)."""
+    return math.floor((2 * level + 5) / 2)
+
+
+def rail_column(grid, cfg, x, z, level, kind):
+    """
+    One column of the rail. It starts one block below the road block and rises in
+    half-block steps with the road (level = road height, whole or half block), so on
+    a slab step the whole pattern lifts by half a block. Each block becomes a top
+    slab, bottom slab or full block depending on which of its halves are filled.
+    """
+    base = round(2 * level) - 2                    # rail's lowest half, in half blocks
+    filled = {base + h for h in RAIL_HALVES[kind]}
+    for y in range(base // 2, (base + 7) // 2 + 1):
+        lower, upper = 2 * y in filled, 2 * y + 1 in filled
+        if lower and upper:
+            set_block(grid, (x, y, z), cfg.tower_block)
+        elif lower:
+            set_block(grid, (x, y, z), cfg.tower_slab("bottom"))
+        elif upper:
+            set_block(grid, (x, y, z), cfg.tower_slab("top"))
+
+
 def build_guard_rails(grid, cfg, geo, road):
-    """Bottom slab row, two-row zig-zag fill, top slab row - one block outside the road."""
+    """
+    Concrete rail one block outside the road on both sides, with the X pattern
+    between. The pattern is lined up so the middle of the bridge falls on a gap
+    between two X's - both halves of the bridge then mirror each other.
+    """
     for side in (0, 1):
-        k = 0
-        for (x, z), u in outer_cells(cfg, geo, side):
-            if (x, z) in road:
-                continue
-            low = math.floor(edge_level(cfg, geo, u, side))
-            set_block(grid, (x, low - 1, z), cfg.tower_slab("bottom"))
-            set_block(grid, (x, low + k % 2, z), cfg.tower_block)
-            set_block(grid, (x, low + 2, z), cfg.tower_slab("top"))
-            k += 1
+        cells = [(c, u) for c, u in outer_cells(cfg, geo, side) if c not in road]
+        # counted outward from the middle; an even count gets a double gap there
+        for step, ((x, z), u) in zip(steps_from_middle(len(cells)), cells):
+            kind = RAIL_PATTERN[step % len(RAIL_PATTERN)]
+            rail_column(grid, cfg, x, z, edge_level(cfg, geo, u, side), kind)
 
 
 def plan_suspension(cfg, geo):
@@ -469,8 +526,7 @@ def build_cables(grid, cfg, geo, plan):
     n = max(2, math.ceil(geo.sample_len * SAMPLES_PER_BLOCK * 2))
     for side in (0, 1):
         points = []
-        for i in range(n + 1):
-            u = i / n
+        for u in [0.0] + sample_us(n) + [1.0]:
             x, z = outer_cell(cfg, geo, u, side)
             p = (x, z, to_block(cable_y(cfg, geo, plan, u, side)))
             if not points or points[-1] != p:
@@ -485,13 +541,15 @@ def build_cables(grid, cfg, geo, plan):
 def build_hangers(grid, cfg, geo, road, cable_lowest, tower_cells):
     """Vertical bars from cable to road (or rail top) every HANGER_SPACING blocks."""
     for side in (0, 1):
-        for k, ((x, z), u) in enumerate(outer_cells(cfg, geo, side)):
-            if k % HANGER_SPACING or (x, z) in tower_cells or (x, z) in road:
+        cells = outer_cells(cfg, geo, side)
+        for step, ((x, z), u) in zip(steps_from_middle(len(cells)), cells):
+            # counted from the middle so both halves of the bridge match
+            if step % HANGER_SPACING or (x, z) in tower_cells or (x, z) in road:
                 continue
             if (x, z) not in cable_lowest[side]:
                 continue
-            low = math.floor(edge_level(cfg, geo, u, side))
-            bottom = low + 3 if cfg.guard_rails else low
+            level = edge_level(cfg, geo, u, side)
+            bottom = rail_top_y(level) + 1 if cfg.guard_rails else math.floor(level)
             top = cable_lowest[side][(x, z)] - 1
             if bottom <= top:
                 place_column(grid, x, z, bottom, top, cfg.cable_block, overwrite=False)
